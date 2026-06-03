@@ -338,9 +338,9 @@ def _plot_acf_pacf(
 
     ax_acf.set_title("ACF", fontsize=TITLE_FONTSIZE)
     ax_pacf.set_title("PACF", fontsize=TITLE_FONTSIZE)
-    ax_acf.set_ylabel("Correlation", fontsize=AXIS_LABEL_FONTSIZE)
-    ax_pacf.set_ylabel("Partial correlation", fontsize=AXIS_LABEL_FONTSIZE)
-    lag_xlabel = "Lag (hours)" if lag_step_minutes is not None else "Lag (time steps)"
+    ax_acf.set_ylabel("AC Coefficient", fontsize=AXIS_LABEL_FONTSIZE)
+    ax_pacf.set_ylabel("PAC coefficient", fontsize=AXIS_LABEL_FONTSIZE)
+    lag_xlabel = "Lag (hours)" if lag_step_minutes is not None else "Lag (time-step index)"
     ax_acf.set_xlabel(lag_xlabel, fontsize=AXIS_LABEL_FONTSIZE)
     ax_pacf.set_xlabel(lag_xlabel, fontsize=AXIS_LABEL_FONTSIZE)
     ax_acf.grid(alpha=0.28)
@@ -349,24 +349,42 @@ def _plot_acf_pacf(
     _apply_axis_fontsizes(ax_pacf)
 
     case_handles = [
-        Line2D([0], [0], color=MODERN_CASE_COLORS[i % len(MODERN_CASE_COLORS)], lw=3.0, label=item.case.label)
+        Line2D(
+            [0],
+            [0],
+            color=MODERN_CASE_COLORS[i % len(MODERN_CASE_COLORS)],
+            lw=3.0,
+            label=f"Case: {item.case.label}",
+        )
         for i, item in enumerate(case_curves)
     ]
     style_handles = [
-        Line2D([0], [0], color="#334155", lw=3.0, linestyle="-", label="Target"),
-        Line2D([0], [0], color="#334155", lw=3.0, linestyle="--", label="PGDA"),
+        Line2D([0], [0], color="#334155", lw=3.0, linestyle="-", marker="o", markersize=6, label="Solid \u25cb: Target aggregate"),
+        Line2D([0], [0], color="#334155", lw=3.0, linestyle="--", marker="s", markersize=6, label="Dashed \u25a1: PGDA reconstruction"),
     ]
-    fig.legend(
-        handles=case_handles + style_handles,
+    # Split legend into two rows for readability:
+    # row 1 = case colors, row 2 = line-style semantics.
+    case_legend = fig.legend(
+        handles=case_handles,
         loc="upper center",
-        ncol=min(5, len(case_handles) + len(style_handles)),
+        ncol=max(1, len(case_handles)),
         fontsize=LEGEND_FONTSIZE,
         frameon=False,
-        bbox_to_anchor=(0.5, 1.02),
+        bbox_to_anchor=(0.5, 1.03),
     )
+    style_legend = fig.legend(
+        handles=style_handles,
+        loc="upper center",
+        ncol=2,
+        fontsize=LEGEND_FONTSIZE,
+        frameon=False,
+        bbox_to_anchor=(0.5, 0.98),
+    )
+    fig.add_artist(case_legend)
+    fig.add_artist(style_legend)
 
-    fig.suptitle("Qualitative Case View: ACF/PACF Comparison", fontsize=TITLE_FONTSIZE, y=1.08)
-    fig.tight_layout(rect=[0, 0.0, 1, 0.9])
+    fig.suptitle("ACF/PACF Comparison Across Qualitative Cases", fontsize=TITLE_FONTSIZE, y=1.08)
+    fig.tight_layout(rect=[0, 0.0, 1, 0.86])
     fig.savefig(output_path, dpi=dpi)
     plt.close(fig)
 
@@ -497,7 +515,23 @@ def _plot_member_profile_set(
 
     top_legend = min(6, n_members)
     handles, labels = ax.get_legend_handles_labels()
-    ax.legend(handles[:top_legend], labels[:top_legend], loc="upper right", fontsize=7, framealpha=0.9)
+    legend_handles = list(handles[:top_legend])
+    legend_labels = list(labels[:top_legend])
+    if selected_true_mask is not None:
+        # Put style semantics on separate legend lines after the top member entries.
+        legend_handles.extend(
+            [
+                Line2D([0], [0], color="#334155", lw=1.4, linestyle="-"),
+                Line2D([0], [0], color="#334155", lw=1.4, linestyle="--"),
+            ]
+        )
+        legend_labels.extend(
+            [
+                "Solid: also in true-members set",
+                "Dashed: selected-only (not true member)",
+            ]
+        )
+    ax.legend(legend_handles, legend_labels, loc="upper right", fontsize=7, framealpha=0.9)
 
 
 def _plot_top_member_contribution(

@@ -172,7 +172,7 @@ def _plot_metric_boxplots(
                         rf"$N_g={size_label}$" if is_plain_hit_rate else f"k={size_label}",
                         ha="center",
                         va="top",
-                        fontsize=16 if is_plain_hit_rate else 14,
+                        fontsize=22 if is_plain_hit_rate else 14,
                         color="#444444",
                         bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.7, "pad": 1.5},
                     )
@@ -187,7 +187,7 @@ def _plot_metric_boxplots(
                     rf"$N_g={size_label}$" if is_plain_hit_rate else f"k={size_label}",
                     ha="center",
                     va="top",
-                    fontsize=12 if is_plain_hit_rate else 10,
+                    fontsize=20 if is_plain_hit_rate else 10,
                     color="#444444",
                     bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.7, "pad": 1.5},
                 )
@@ -195,10 +195,10 @@ def _plot_metric_boxplots(
         if is_plain_hit_rate:
             scenario_date_label = _scenario_date_label(scenario_df, scenario)
             ax.set_title(f"Hit Rate by Group - ({scenario_date_label})", fontsize=24)
-            ax.set_xlabel(r"Group ($g$)", fontsize=20)
-            ax.set_ylabel(metric_label, fontsize=20)
-            ax.tick_params(axis="x", rotation=45, labelsize=16)
-            ax.tick_params(axis="y", labelsize=16)
+            ax.set_xlabel(r"Group ($g$)", fontsize=24)
+            ax.set_ylabel(metric_label, fontsize=24)
+            ax.tick_params(axis="x", rotation=45, labelsize=20)
+            ax.tick_params(axis="y", labelsize=20)
         else:
             ax.set_title(f"{metric_label} by Group, Sorted by Exact Count ({scenario})", fontsize=24)
             ax.set_xlabel("Group", fontsize=20)

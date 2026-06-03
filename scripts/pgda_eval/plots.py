@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING
 
 import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
+from matplotlib.lines import Line2D
+
 import numpy as np
 import pandas as pd
 
@@ -15,6 +17,12 @@ from pgda.time_series import acf, default_corr_lags, pacf_from_acf
 if TYPE_CHECKING:
     from .simulation import SimulationBundle
 
+def extract_group_index(name: str) -> str:
+    suffix = name.split("_")[-1]
+    if suffix.isdigit():
+        return suffix
+    digits = "".join(ch for ch in name if ch.isdigit())
+    return digits or name
 
 def sanitize_path_token(value: str) -> str:
     return "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in value)
@@ -26,7 +34,7 @@ def build_time_axis(
 ) -> tuple[np.ndarray | pd.DatetimeIndex, str, bool]:
     if epoch_values is not None and len(epoch_values) == n_steps:
         x = pd.to_datetime(np.array(epoch_values, dtype=np.int64), unit="s", utc=True)
-        return x, "date-time (UTC)", True
+        return x, "Date time (UTC)", True
     return np.arange(n_steps, dtype=int), "timestep", False
 
 
@@ -34,7 +42,7 @@ def apply_time_axis_format(ax: plt.Axes, use_datetime_axis: bool) -> None:
     if not use_datetime_axis:
         return
     locator = mdates.AutoDateLocator()
-    formatter = mdates.ConciseDateFormatter(locator)
+    formatter = mdates.ConciseDateFormatter(locator, show_offset=False)
     ax.xaxis.set_major_locator(locator)
     ax.xaxis.set_major_formatter(formatter)
 
@@ -58,8 +66,156 @@ def plot_aggregate_only(
     ax.grid(alpha=0.2, linewidth=0.6)
     apply_time_axis_format(ax, use_datetime_axis)
 
-
 def plot_aggregate_with_profiles(
+    *,
+    ax: plt.Axes,
+    x: np.ndarray | pd.DatetimeIndex,
+    x_label: str,
+    real_aggregate: np.ndarray,
+    pgda_aggregate: np.ndarray,
+    real_profiles: np.ndarray,
+    synthetic_profiles: np.ndarray,
+    use_datetime_axis: bool,
+    title: str,
+) -> None:
+    font_size = float(plt.rcParams.get("font.size", 10.0)) * 2.0
+    synthetic_count = synthetic_profiles.shape[0]
+    real_count = real_profiles.shape[0]
+    syn_alpha = float(np.clip(6.0 / max(8.0, float(max(1, synthetic_count))), 0.10, 0.45))
+    real_alpha = float(np.clip(6.0 / max(8.0, float(max(1, real_count))), 0.10, 0.45))
+
+    for i, profile in enumerate(real_profiles):
+        label = "Individual real" if i == 0 else "_nolegend_"
+        ax.plot(x, profile, color="#1f77b4", alpha=real_alpha, linewidth=1.0, label=label, linestyle="--")
+
+    for i, profile in enumerate(synthetic_profiles):
+        label = "Individual selected" if i == 0 else "_nolegend_"
+        ax.plot(x, profile, color="#d62728", alpha=syn_alpha, linewidth=1.0, label=label)
+
+    ax.plot(x, real_aggregate, color="#1f77b4", linewidth=2.4, label="Aggregate real", linestyle="--")
+    ax.plot(x, pgda_aggregate, color="#d62728", linewidth=2.4, label="Aggregate PGDA")
+
+    legend_handles = [
+        Line2D([0], [0], color="#1f77b4", linestyle="--", linewidth=1.2, alpha=1.0, label="Individual real"),
+        Line2D([0], [0], color="#d62728", linestyle="-", linewidth=1.2, alpha=1.0, label="Individual selected"),
+        Line2D([0], [0], color="#1f77b4", linestyle="--", linewidth=2.4, label="Aggregate real"),
+        Line2D([0], [0], color="#d62728", linestyle="-", linewidth=2.4, label="Aggregate PGDA"),
+    ]
+    ax.legend(
+        handles=legend_handles,
+        loc="upper left",
+        # bbox_to_anchor=(1.01, 1.0),
+        fontsize=font_size,
+        frameon=True,
+        ncol=1,
+    )
+
+    ax.set_title(title, fontsize=font_size)
+    ax.set_xlabel(x_label, fontsize=font_size)
+    ax.set_ylabel("Load", fontsize=font_size)
+    ax.tick_params(axis="both", which="major", labelsize=font_size)
+    ax.grid(alpha=0.2, linewidth=0.6)
+    apply_time_axis_format(ax, use_datetime_axis)
+
+def plot_group_line_comparisons(
+    groups: list[GroupTarget],
+    bundle: SimulationBundle,
+    *,
+    database: LoadDatabase,
+    profile_keys: list[tuple[str, int]],
+    ground_truth: dict[str, list[tuple[str, int]]],
+    epoch_values: list[int] | None,
+    output_dir: Path,
+) -> None:
+    lines_dir = output_dir / "group_lines"
+    lines_dir.mkdir(parents=True, exist_ok=True)
+
+    key_to_idx = {str(k): i for i, k in enumerate(profile_keys)}
+
+    for group in groups:
+        pgda_estimate = np.asarray(bundle.pgda_aggregates_by_group[group.name], dtype=float)
+        real = group.aggregate_profile
+        selected_indices = bundle.selected_indices_by_group[group.name]
+        if selected_indices and max(selected_indices) >= database.n_profiles:
+            raise ValueError(
+                f"Selected profile index out of range for {group.name}. "
+                "Current candidate pool differs from the simulation run."
+            )
+        selected_profiles = database.profiles[selected_indices]
+        truth_keys = [str(k) for k in ground_truth.get(group.name, [])]
+        truth_indices = [key_to_idx[k] for k in truth_keys if k in key_to_idx]
+        truth_profiles = database.profiles[truth_indices] if truth_indices else np.empty((0, real.shape[0]))
+        x, x_label, use_datetime_axis = build_time_axis(real.shape[0], epoch_values)
+
+        fig_agg, ax_agg = plt.subplots(figsize=(12.5, 4.8))
+        plot_aggregate_only(
+            ax=ax_agg,
+            x=x,
+            x_label=x_label,
+            real=real,
+            pgda_estimate=pgda_estimate,
+            use_datetime_axis=use_datetime_axis,
+            title=f"{group.name} | Aggregate comparison",
+        )
+        fig_agg.tight_layout()
+        fig_agg.savefig(lines_dir / f"{group.name}_aggregate_comparison.png", dpi=200)
+        plt.close(fig_agg)
+
+        fig_profiles, ax_profiles = plt.subplots(figsize=(18, 5.2))
+        plot_aggregate_with_profiles(
+            ax=ax_profiles,
+            x=x,
+            x_label=x_label,
+            real_aggregate=real,
+            pgda_aggregate=pgda_estimate,
+            real_profiles=truth_profiles,
+            synthetic_profiles=selected_profiles,
+            use_datetime_axis=use_datetime_axis,
+            title=(
+                rf"$g={extract_group_index(group.name)},\ N_g = {group.exact_count}$ "
+                "| Individual and aggregate load profiles"
+            ),
+        )
+        fig_profiles.tight_layout()
+        dpi = 1000 if group.name == "group_5" else 200
+        fig_profiles.savefig(
+            lines_dir / f"{group.name}_profiles_with_aggregate.png",
+            dpi=dpi,
+            bbox_inches="tight",
+        )
+        plt.close(fig_profiles)
+
+        # nlags = default_corr_lags(real.shape[0])
+        # lags = np.arange(nlags + 1)
+        # real_acf = acf(real, nlags)
+        # pgda_acf = acf(pgda_estimate, nlags)
+        # real_pacf = pacf_from_acf(real_acf)
+        # pgda_pacf = pacf_from_acf(pgda_acf)
+        #
+        # fig_corr, (ax_acf, ax_pacf) = plt.subplots(2, 1, figsize=(10.5, 7.0), sharex=True)
+        # ax_acf.plot(lags, real_acf, marker="o", linewidth=1.8, color="#1f77b4", linestyle="--", label="Real")
+        # ax_acf.plot(lags, pgda_acf, marker="o", linewidth=1.8, color="#d62728", label="PGDA")
+        # ax_acf.set_title(f"{group.name} | ACF comparison")
+        # ax_acf.set_ylabel("ACF")
+        # ax_acf.set_ylim(-1, 1)
+        # ax_acf.grid(alpha=0.2, linewidth=0.6)
+        # ax_acf.legend()
+        #
+        # ax_pacf.plot(lags, real_pacf, marker="o", linewidth=1.8, color="#1f77b4", linestyle="--", label="Real")
+        # ax_pacf.plot(lags, pgda_pacf, marker="o", linewidth=1.8, color="#d62728", label="PGDA")
+        # ax_pacf.set_title(f"{group.name} | PACF comparison")
+        # ax_pacf.set_xlabel("Lag")
+        # ax_pacf.set_ylabel("PACF")
+        # ax_pacf.set_ylim(-1, 1)
+        # ax_pacf.grid(alpha=0.2, linewidth=0.6)
+        #
+        # fig_corr.tight_layout()
+        # fig_corr.savefig(lines_dir / f"{group.name}_acf_pacf_comparison.png", dpi=200)
+        #
+        # plt.close(fig_corr)
+
+
+def plot_aggregate_with_profiles2(
     *,
     ax: plt.Axes,
     x: np.ndarray | pd.DatetimeIndex,
@@ -96,7 +252,7 @@ def plot_aggregate_with_profiles(
     apply_time_axis_format(ax, use_datetime_axis)
 
 
-def plot_group_line_comparisons(
+def plot_group_line_comparisons2(
     groups: list[GroupTarget],
     bundle: SimulationBundle,
     *,
